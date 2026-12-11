@@ -291,13 +291,14 @@ def gallery_collision_statistics(gallery: GalleryIndex, gallery_labels: Iterable
 
 def retrieval_report(keys: Tensor, ranks: Tensor, gallery: GalleryIndex,
                      query_labels: Iterable[int], gallery_labels: Iterable[int],
-                     ks: Iterable[int] = (1, 4, 8)) -> dict:
+                     ks: Iterable[int] = (1,), *,
+                     raw_ks: Iterable[int] | None = None) -> dict:
     """Primary image Recall@K plus raw-key, collision, and ordering diagnostics.
 
     Pass image ranks from gallery.resolve(). Existing recall/reuse/validity
-    fields retain their meanings. Raw-key cutoffs include requested ks that fit
-    within the beam and the full beam width; no unavailable raw ranks are
-    implied. All fractions use all queries unless the field names its condition.
+    fields retain their meanings. The raw-key cutoffs use raw_ks when supplied
+    and ks otherwise. The report includes cutoffs within the beam and the full
+    beam width. All fractions use all queries unless the field names its condition.
     """
     keys, ranks = keys.detach().cpu(), ranks.detach().cpu()
     query_labels = torch.as_tensor(list(query_labels))
@@ -320,7 +321,8 @@ def retrieval_report(keys: Tensor, ranks: Tensor, gallery: GalleryIndex,
     n = len(raw)
     diagnostics = query_diagnostics(keys, gallery, query_labels, gallery_labels)
     first_raw = [row['first_relevant_raw_key_rank'] for row in diagnostics]
-    raw_cutoffs = sorted({k for k in ks if k <= keys.shape[1]} | {keys.shape[1]})
+    raw_ks = ks if raw_ks is None else raw_ks
+    raw_cutoffs = sorted({k for k in raw_ks if 1 <= k <= keys.shape[1]} | {keys.shape[1]})
     rank_counts = Counter(rank for rank in first_raw if rank is not None)
     rank_counts = {str(rank): count for rank, count in sorted(rank_counts.items())}
     rank_counts['not_found'] = sum(rank is None for rank in first_raw)

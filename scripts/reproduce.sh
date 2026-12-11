@@ -57,7 +57,7 @@ for index in "${!datasets[@]}"; do
       --output "$run_dir/generator" --seed "$seed" --device "$device"
     command_or_plan "$python" -m mambagir evaluate --checkpoint "$run_dir/generator/last.pt" \
       --manifest "$manifest" --output "$run_dir/evaluation" \
-      --beam-size 8 --ks 1 4 8 --device "$device"
+      --beam-size 8 --raw-key-cutoffs 1 4 8 --device "$device"
   done
   command_or_plan "$python" -m mambagir summarize \
     "$output_runs/$dataset/seed3407/evaluation/metrics.json" \

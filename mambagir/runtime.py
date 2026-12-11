@@ -358,7 +358,8 @@ def evaluate(checkpoint_path, manifest_path, output_dir, device='cuda', *,
     keys, scores = torch.cat(all_keys), torch.cat(all_scores)
     ranks = gallery.resolve(keys, max(ks))
     report = retrieval_report(keys, ranks, gallery, [r.label for r in manifest.queries],
-                              [manifest.targets[i].label for i in manifest.gallery_indices], ks)
+                              [manifest.targets[i].label for i in manifest.gallery_indices],
+                              ks=(1,), raw_ks=ks)
     report.update(seed=config['seed'], checkpoint=str(Path(checkpoint_path).resolve()),
                   checkpoint_epoch=checkpoint['epoch'], parameter_counts=restored_parameter_counts,
                   inference_parameter_counts=parameter_counts(model),
@@ -383,7 +384,7 @@ def evaluate(checkpoint_path, manifest_path, output_dir, device='cuda', *,
 
 
 def summarize_reports(paths):
-    """Mean and sample standard deviation over independent runs of one dataset."""
+    """Image R@1 mean and sample standard deviation across independent runs."""
     reports = [json.loads(Path(path).read_text()) for path in paths]
     if len(reports) < 2:
         raise ValueError('at least two independent runs are needed for standard deviation')
@@ -393,16 +394,17 @@ def summarize_reports(paths):
         for key in ('num_queries', 'num_gallery', 'beam_size', 'identifier_length'):
             if report[key] != reports[0][key]:
                 raise ValueError(f'cannot aggregate runs with different {key}')
-        if set(report['recall']) != set(reports[0]['recall']):
-            raise ValueError('Recall cutoffs differ between runs')
-    return {'runs': len(reports), 'seeds': [r['seed'] for r in reports],
-            'recall': {k: {'mean': float(np.mean([r['recall'][k] for r in reports])),
-                           'std': float(np.std([r['recall'][k] for r in reports], ddof=1))}
-                       for k in reports[0]['recall']}}
+    if any('1' not in report['recall'] for report in reports):
+        raise ValueError('each report must include image Recall@1')
+    scores = [report['recall']['1'] for report in reports]
+    return {
+        'runs': len(reports), 'seeds': [r['seed'] for r in reports],
+        'recall': {'1': {'mean': float(np.mean(scores)), 'std': float(np.std(scores, ddof=1))}},
+    }
 
 
 def average_datasets(reports):
-    """Paper dataset average: each of the four benchmarks has weight 1/4.
+    """Image R@1 averaged with equal weight across the four benchmarks.
 
     Average one matched seed first, then summarize these averages across seeds.
     This defines uncertainty without averaging dataset standard deviations.
@@ -414,13 +416,14 @@ def average_datasets(reports):
         for key in ('seed', 'beam_size', 'identifier_length'):
             if report[key] != first[key]:
                 raise ValueError(f'dataset reports must use the same {key}')
-        if set(report['recall']) != set(first['recall']):
-            raise ValueError('Recall cutoffs differ between datasets')
+        if '1' not in report['recall']:
+            raise ValueError('each report must include image Recall@1')
+    dataset_recalls = {name: {'1': report['recall']['1']} for name, report in reports.items()}
     return {
         'aggregation': 'unweighted_four_datasets',
         'seed': first['seed'], 'beam_size': first['beam_size'], 'identifier_length': first['identifier_length'],
         'num_queries': sum(r['num_queries'] for r in reports.values()),
         'num_gallery': sum(r['num_gallery'] for r in reports.values()),
-        'recall': {k: sum(r['recall'][k] for r in reports.values()) / 4 for k in first['recall']},
-        'datasets': {name: report['recall'] for name, report in reports.items()},
+        'recall': {'1': sum(recall['1'] for recall in dataset_recalls.values()) / 4},
+        'datasets': dataset_recalls,
     }

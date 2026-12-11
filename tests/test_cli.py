@@ -17,8 +17,10 @@ class CliTests(unittest.TestCase):
             reports[name] = {'seed': 4, 'num_queries': 10 if i < 3 else 10000,
                              'num_gallery': 100, 'beam_size': 8, 'identifier_length': 4,
                              'recall': {'1': 0. if i < 3 else 1.}}
+        reports['cub']['recall'].update({'4': 0.5, '8': 1.0})
         result = average_datasets(reports)
-        self.assertEqual(result['recall']['1'], .25)
+        self.assertEqual(result['recall'], {'1': .25})
+        self.assertEqual(result['datasets']['cub'], {'1': 0.})
         reports['cub']['seed'] = 5
         with self.assertRaises(ValueError):
             average_datasets(reports)
@@ -35,10 +37,12 @@ class CliTests(unittest.TestCase):
             paths = []
             for seed, score in enumerate([.8, .9, 1.]):
                 path = Path(directory) / f'{seed}.json'
+                recall = {'1': score, '4': 1.0, '8': 1.0} if seed == 0 else {'1': score}
                 path.write_text(json.dumps({'seed': seed, 'num_queries': 10, 'num_gallery': 20,
-                    'beam_size': 8, 'identifier_length': 4, 'recall': {'1': score}}))
+                    'beam_size': 8, 'identifier_length': 4, 'recall': recall}))
                 paths.append(path)
             report = summarize_reports(paths)
+        self.assertEqual(set(report['recall']), {'1'})
         self.assertAlmostEqual(report['recall']['1']['mean'], .9)
         self.assertAlmostEqual(report['recall']['1']['std'], .1)
 

@@ -18,7 +18,7 @@ Extract the metadata archive and place the downloaded weights beside `inference.
 
 ### Recompute the measurements from the saved beams
 
-This step uses CPU PyTorch, NumPy and Pillow. It recomputes image recall, raw-key Hit@K and MRR, identifier validity, reuse and collision statistics directly from the released raw beams.
+This step uses CPU PyTorch, NumPy and Pillow. It recomputes image R@1, raw-key Hit@K and MRR, identifier validity, reuse and collision statistics directly from the released raw beams.
 
 ```bash
 tar -xzf mambagir-790m-metadata.tar.gz
@@ -74,11 +74,11 @@ bash scripts/reproduce.sh plan
 bash scripts/reproduce.sh run
 ```
 
-The first command prints the plan. The second prepares all four splits, trains tokenizer and generator for seeds 3407, 3408 and 3409, evaluates the final configured epoch and aggregates means and sample standard deviations. For individual stages and overrides, use `python -m mambagir --help`. Runs record their configuration and parameter counts. Evaluation records per-run recall, raw-key and collision statistics and the raw beam outputs. To repeat a different decoder scale, use a matching pretrained model directory and a distinct `RUN_ROOT`.
+The first command prints the plan. The second prepares all four splits, trains tokenizer and generator for seeds 3407, 3408 and 3409, evaluates the final configured epoch and aggregates means and sample standard deviations. For individual stages and overrides, use `python -m mambagir --help`. Runs record their configuration and parameter counts. Evaluation records image R@1, raw-key and collision statistics, and raw beam outputs for each run. To repeat a different decoder scale, use a matching pretrained model directory and a distinct `RUN_ROOT`.
 
 ### CAVP ablations
 
-Use the same tokenizer and image roles per dataset and seed. The ablation script generates explicit configurations for the ten conditioning controls, trains each variant, evaluates the four datasets and summarizes per-dataset and equal-weight macro recall.
+Use the same tokenizer and image roles per dataset and seed. The ablation script generates explicit configurations for the ten conditioning controls, trains each variant, evaluates the four datasets and summarizes per-dataset and equal-weight mean R@1.
 
 ```bash
 python scripts/reproduce_ablations.py --run-root "$RUN_ROOT" \

@@ -108,7 +108,7 @@ def main(argv=None):
         output_name = 'retrieval.json'
     else:
         result = retrieval_report(keys, ranks, gallery, [row.label for row in queries],
-                                  [row.label for row in gallery_rows])
+                                  [row.label for row in gallery_rows], ks=(1,), raw_ks=(1, 4, 8))
         result.update(dataset=args.dataset, precision=settings.get('precision'))
         output_name = 'metrics.json'
     encoded = json.dumps(result, indent=2, ensure_ascii=False)

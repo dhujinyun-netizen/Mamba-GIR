@@ -35,9 +35,9 @@ class ReleasedInferenceTest(unittest.TestCase):
             )
             self.assertEqual(process.returncode, 0, process.stderr)
             metrics = json.loads((root / 'result/metrics.json').read_text())
-            self.assertEqual(metrics['recall']['1'], 0.5)
-            self.assertEqual(metrics['raw_key_hit']['1'], 0)
-            self.assertEqual(metrics['raw_key_hit']['8'], 1)
+            self.assertEqual(metrics['recall'], {'1': 0.5})
+            self.assertEqual(metrics['raw_key_hit'], {'1': 0, '4': 1, '8': 1})
+            self.assertEqual(list(metrics['within_bucket_oracle']['recall']), ['1'])
 
 
 if __name__ == '__main__':

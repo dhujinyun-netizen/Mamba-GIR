@@ -41,7 +41,7 @@ class DiagnosticsTests(unittest.TestCase):
             'query_labels': [row.label for row in manifest.queries],
             'gallery_paths': [manifest.targets[i].path for i in manifest.gallery_indices],
             'gallery_labels': [manifest.targets[i].label for i in manifest.gallery_indices],
-            'metrics': {'recall': {'1': 1 / 3, '2': 2 / 3}},
+            'metrics': {'recall': {'1': 1 / 3, '2': 2 / 3, '4': 2 / 3}},
         }
         self.tokenizer_path = self.root / 'tokenizer.pt'
         self.predictions_path = self.root / 'predictions.pt'
@@ -66,7 +66,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         report = json.loads((self.output / 'diagnostics.json').read_text())
         self.assertAlmostEqual(report['recall']['1'], 1 / 3)
-        self.assertAlmostEqual(report['recall']['2'], 2 / 3)
+        self.assertEqual(set(report['recall']), {'1'})
+        self.assertEqual(set(report['within_bucket_oracle']['recall']), {'1'})
         self.assertAlmostEqual(report['raw_key_hit']['1'], 1 / 3)
         self.assertAlmostEqual(report['raw_key_hit']['2'], 2 / 3)
         self.assertEqual(report['tokenizer_id'], 'fixture-v1')

@@ -73,8 +73,8 @@ def main():
                     '--mamba-model', decoder, '--output', work / 'generator', '--seed', seed,
                     '--device', args.device)
                 run('evaluate', '--checkpoint', work / 'generator/last.pt', '--manifest', manifest,
-                    '--output', work / 'evaluation', '--beam-size', 8, '--ks', 1, 4, 8,
-                    '--device', args.device)
+                    '--output', work / 'evaluation', '--beam-size', 8,
+                    '--raw-key-cutoffs', 1, 4, 8, '--device', args.device)
                 reports.extend((f'--{dataset}', work / 'evaluation/metrics.json'))
             report = variant_root / f'average_seed{seed}.json'
             run('average', *reports, '--output', report)
