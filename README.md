@@ -13,6 +13,8 @@ Table II reports image R@1 (%) on four fixed galleries. The scale refers to the 
 | 1.4B | 86.8 ± 0.51 | 90.1 ± 0.52 | 92.4 ± 0.57 | 88.4 ± 0.78 | 89.4 ± 0.60 |
 | 2.8B | 87.4 ± 0.58 | 90.7 ± 0.63 | 92.7 ± 0.47 | 88.8 ± 0.74 | 89.9 ± 0.52 |
 
+The manuscript reports the CUB query latency and peak memory comparison between IRGen and Mamba-GIR-790M on an NVIDIA RTX A6000 (FP32, batch size 1, beam width 8).
+
 ## Setup
 
 Install PyTorch and torchvision for your CUDA environment, then run `python -m pip install -r requirements.txt`. Provide the dataset images and pretrained backbones locally. The source tree contains no model weights.
