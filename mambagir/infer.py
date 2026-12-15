@@ -1,4 +1,4 @@
-"""Evaluate released Mamba-GIR checkpoints or replay their saved raw beams."""
+"""Evaluate local Mamba-GIR checkpoints or replay their saved raw beams."""
 
 import argparse
 import json
@@ -54,7 +54,7 @@ def predict(model, records, config, settings, device):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('dataset', choices=('inshop', 'cub', 'cars', 'aircraft'))
-    parser.add_argument('--artifacts', required=True, type=Path, help='extracted release directory')
+    parser.add_argument('--artifacts', required=True, type=Path, help='local artifact directory')
     parser.add_argument('--data-root', type=Path, help='root of the unpacked images for this dataset')
     parser.add_argument('--mamba-model', type=Path, help='local pretrained Mamba-790M HF directory')
     parser.add_argument('--device', default='cuda:0')

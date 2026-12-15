@@ -16,7 +16,7 @@ with the corresponding checkpoint parameter names.
 Datasets, pretrained MambaVision/Mamba weights, and third-party packages are
 not distributed here and retain their respective licenses.
 
-The release's trained visual encoder states build upon the NVIDIA
+The visual encoder in the paper builds upon the NVIDIA
 MambaVision-B-21K pretrained weights (Hatamizadeh and Kautz, CVPR 2025).
 Upstream: https://github.com/NVlabs/MambaVision
 The upstream pretrained weights are licensed under CC BY-NC-SA 4.0.

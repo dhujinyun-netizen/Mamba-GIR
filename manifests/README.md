@@ -22,4 +22,6 @@ python -m mambagir train-tokenizer \
   --seed 3407 --device cuda:0
 ```
 
-`python -m mambagir prepare-data --help` describes how to construct a manifest from a local dataset layout. After tokenizer training, `python -m mambagir.reproduction export` exports the identifier-to-image mapping in gallery order with its manifest. The released weights use the manifests and mappings in the paired release archive.
+`python -m mambagir prepare-data --help` describes how to construct a manifest from a local dataset layout. After tokenizer training, `python -m mambagir.reproduction export` exports the identifier-to-image mapping in gallery order with its manifest.
+
+The JSON files in `mappings/` associate each identifier with its gallery members in lookup order. Each member's zero-based gallery_row indexes gallery_indices. Its target_row, path and label refer to the corresponding training manifest. In-Shop uses the full training label space. When retraining, export and use the mapping for the new tokenizer.
