@@ -27,13 +27,13 @@ Download the [790M inference package](https://github.com/dhujinyun-netizen/Mamba
 
 ## Train and evaluate
 
-The default reproduction protocol uses five independent runs per dataset
+The default reproduction protocol uses five seeds per dataset
 for the 790M, 1.4B and 2.8B configurations. The 130M configuration uses one
-run per dataset.
+seed per dataset.
 
-For each run, Average is the equally weighted mean of R@1 across the four
+For each seed, Average is the equally weighted mean of R@1 across the four
 datasets. The script then computes the mean and sample standard deviation
-across the five run averages. All values are rounded after aggregation.
+of these averages across the five seeds. All values are rounded after aggregation.
 
 Use the original dataset images and official metadata. The processed training, gallery and query splits are in [manifests/](manifests/README.md). The ordered gallery mappings used for the manuscript’s bucket analysis are in `mappings/`. Training exports its new identifiers and their ordered gallery members alongside each run.
 
