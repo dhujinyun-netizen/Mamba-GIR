@@ -59,7 +59,9 @@ def _codebook_metadata(artifact):
             or (codes < 0).any() or (codes >= codebooks.shape[1]).any()):
         raise ValueError('target_codes must have one valid long identifier per target row')
     rvq = artifact['config']['rvq']
-    if (rvq['levels'], rvq['codebook_size']) != tuple(codebooks.shape[:2]):
+    width = artifact['config'].get('tokenizer', {}).get('rvq_dim')
+    if ((rvq['levels'], rvq['codebook_size']) != tuple(codebooks.shape[:2])
+            or (width is not None and width != codebooks.shape[-1])):
         raise ValueError('codebooks shape differs from tokenizer config')
     return {'shape': list(codebooks.shape), 'dtype': str(codebooks.dtype)}
 

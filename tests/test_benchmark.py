@@ -120,6 +120,7 @@ class BenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = runtime.load_config()
+            config['tokenizer'].pop('rvq_dim')  # Legacy checkpoint with native-width codebooks.
             config['workers'] = 0
             config['image'] = {'resize': 8, 'crop': 8}
             config['decoder'].update(family='transformer', d_model=8, layers=1, num_heads=2)

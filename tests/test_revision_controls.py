@@ -139,7 +139,7 @@ class ControlTests(unittest.TestCase):
                           cfg["generator"]["lr"], cfg["evaluation"]["beam_size"]), (10, 64, 1e-4, 8))
         cfg.update(workers=0, image={"resize": 16, "crop": 14})
         cfg["tokenizer"].update(epochs=1, batch_size=2, head_depth=2, head_hidden_dim=8,
-                                warmup_epochs=0, allow_random_encoder=True)
+                                warmup_epochs=0, allow_random_encoder=True, rvq_dim=6)
         cfg["rvq"].update(levels=2, codebook_size=2, iterations=1)
         cfg["decoder"].update(family="transformer", d_model=8, layers=1, num_heads=2, model_path=None)
         cfg["model"].update(queries_per_level=2, num_heads=2, dropout=0.)

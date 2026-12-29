@@ -121,19 +121,20 @@ def train_tokenizer(config, manifest_path, output_dir, device='cuda'):
     elif not settings.get('allow_random_encoder', False):
         raise ValueError('set vision.checkpoint to the pretrained MambaVision checkpoint')
     model = SemanticTokenizer(encoder, manifest.num_classes, settings['head_depth'],
-                              settings['head_hidden_dim']).to(device)
+                              settings['head_hidden_dim'], rvq_dim=settings.get('rvq_dim')).to(device)
     train_loader = _loader(manifest.targets, config, settings['batch_size'], True, device)
     feature_loader = _loader(manifest.targets, config, settings['batch_size'], False, device)
     optimizer = torch.optim.AdamW([
         {'params': encoder.parameters(), 'lr': settings['encoder_lr'], 'initial_lr': settings['encoder_lr']},
-        {'params': model.head.parameters(), 'lr': settings['head_lr'], 'initial_lr': settings['head_lr']},
+        {'params': [*model.rvq_projection.parameters(), *model.head.parameters()],
+         'lr': settings['head_lr'], 'initial_lr': settings['head_lr']},
     ], betas=tuple(settings['betas']), weight_decay=settings['weight_decay'])
     amp = config['amp'] and device.type == 'cuda'
     scaler = torch.cuda.amp.GradScaler(enabled=amp)
     quantizer = ResidualVectorQuantizer(**config['rvq'], seed=config['seed']).to(device)
     total = settings['epochs'] * len(train_loader)
     warmup = settings['warmup_epochs'] * len(train_loader)
-    features = extract_features(encoder, feature_loader, device)
+    features = extract_features(model, feature_loader, device)
     for epoch in range(settings['epochs']):
         quantizer.fit(features.to(device))
         codes = quantizer.encode(features.to(device))
@@ -154,20 +155,21 @@ def train_tokenizer(config, manifest_path, output_dir, device='cuda'):
             count += n
             for key, value in losses.items():
                 totals[key] = totals.get(key, 0.) + value.detach().float().item() * n
-        features = extract_features(encoder, feature_loader, device)
+        features = extract_features(model, feature_loader, device)
         _log(output_dir / 'train.jsonl', {'epoch': epoch + 1, **{k: v/count for k, v in totals.items()}})
         if (epoch + 1) % settings['save_every'] == 0:
             _save(output_dir / 'tokenizer_training.pt', {
                 'epoch': epoch + 1, 'state': _cpu_state(model),
                 'optimizer': optimizer.state_dict(), 'config': config,
             })
-    # The exported codes correspond to the FINAL encoder, not the preceding epoch.
+    # Fit once more using the final encoder and tokenizer projection.
     quantizer.fit(features.to(device))
     final_codes = quantizer.encode(features.to(device)).cpu()
     path = output_dir / 'tokenizer.pt'
     _save(path, {
         'format_version': 1, 'kind': 'mambagir_tokenizer', 'artifact_id': uuid.uuid4().hex, 'config': config,
-        'encoder_state': _cpu_state(encoder), 'codebooks': quantizer.codebooks.detach().cpu(),
+        'encoder_state': _cpu_state(encoder), 'rvq_projection_state': _cpu_state(model.rvq_projection),
+        'codebooks': quantizer.codebooks.detach().cpu(),
         'target_codes': final_codes, 'num_classes': manifest.num_classes,
         'manifest_path': str(Path(manifest_path).resolve()), **_manifest_identity(manifest),
         'parameter_counts': parameter_counts(model), 'epoch': settings['epochs'],
@@ -187,6 +189,9 @@ def _load_tokenizer(path, manifest, *, dataset_root=None):
 def build_generator(config, tokenizer, device, *, encoder_state=None):
     from .decoder import MambaDecoder, TransformerDecoder
     from .model import MambaGIR
+    rvq_dim = config.get('tokenizer', {}).get('rvq_dim')
+    if rvq_dim is not None and tokenizer['codebooks'].shape[-1] != rvq_dim:
+        raise ValueError('codebook width differs from tokenizer.rvq_dim')
     encoder_source = config['generator'].get('encoder_source','tokenizer')
     if encoder_state is not None:
         encoder = VisualEncoder(config['vision']['variant'])
@@ -216,8 +221,11 @@ def build_generator(config, tokenizer, device, *, encoder_state=None):
                                      num_heads=decoder_config['num_heads'], vocab_size=levels*vocab+1)
     else:
         raise ValueError('decoder.family must be mamba or transformer')
+    model_settings = dict(config['model'])
+    if rvq_dim is not None:
+        model_settings.setdefault('independent_tokenizer', rvq_dim != encoder.feature_dim)
     return MambaGIR(encoder, decoder, tokenizer['codebooks'], tokenizer['num_classes'],
-                    **config['model']).to(device)
+                    **model_settings).to(device)
 
 
 def _trainable_state(model):

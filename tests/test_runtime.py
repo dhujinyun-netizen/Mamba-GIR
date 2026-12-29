@@ -9,7 +9,8 @@ import torch
 from PIL import Image
 from torch import nn
 
-from mambagir.runtime import load_config, learning_rate_factor, train_tokenizer, train_generator, evaluate
+from mambagir.runtime import (build_generator, load_config, learning_rate_factor,
+                               train_tokenizer, train_generator, evaluate)
 
 
 class TinySpatialEncoder(nn.Module):
@@ -42,7 +43,7 @@ class RuntimeTests(unittest.TestCase):
         config['image'] = {'resize': 16, 'crop': 14}
         config['rvq'].update(levels=2, codebook_size=2, iterations=2)
         config['tokenizer'].update(epochs=1, batch_size=2, head_depth=2, head_hidden_dim=8,
-                                   warmup_epochs=0, allow_random_encoder=True)
+                                   warmup_epochs=0, allow_random_encoder=True, rvq_dim=6)
         config['generator'].update(epochs=1, batch_size=2, warmup_fraction=0.)
         config['decoder'].update(family='transformer', d_model=8, layers=1, num_heads=2)
         config['model'].update(num_heads=2, queries_per_level=2, dropout=0., conditioning='patch_attention')
@@ -62,6 +63,11 @@ class RuntimeTests(unittest.TestCase):
             manifest.write_text(json.dumps({'targets': targets, 'queries': queries, 'gallery_indices': [0, 1, 2, 3]}))
             with patch('mambagir.runtime.VisualEncoder', TinySpatialEncoder):
                 tokenizer_path = train_tokenizer(config, manifest, root / 'tokenizer', 'cpu')
+                artifact = torch.load(tokenizer_path, map_location='cpu', weights_only=True)
+                self.assertEqual(artifact['rvq_projection_state']['weight'].shape, (6, 8))
+                self.assertEqual(artifact['codebooks'].shape, (2, 2, 6))
+                with self.assertRaisesRegex(ValueError, 'tokenizer.rvq_dim'):
+                    build_generator(config, dict(artifact, codebooks=torch.zeros(2, 2, 8)), 'cpu')
                 checkpoint = train_generator(config, manifest, tokenizer_path, root / 'generator', 'cpu')
                 report = evaluate(checkpoint, manifest, root / 'evaluation', 'cpu')
             self.assertEqual(report['num_queries'], 2)
@@ -75,6 +81,8 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(predictions['ranks'].shape[1], 4)
             self.assertEqual(predictions['metrics'], report)
             saved = torch.load(checkpoint, map_location='cpu', weights_only=True)
+            self.assertEqual(saved['trainable_state']['memory_projection.weight'].shape, (8, 6))
+            self.assertEqual(saved['trainable_state']['cavp.visual_projection.weight'].shape, (8, 8))
             self.assertEqual(saved['config']['model']['head_prompt_mode'], 'shared')
             # A pre-revision generic checkpoint used stage-bound head summaries.
             saved['config']['model']['head_prompt_mode'] = 'stage'

@@ -14,15 +14,19 @@ class PretrainedTests(unittest.TestCase):
         from mambagir.decoder import MambaDecoder
         from mambagir.model import MambaGIR
         from mambagir.retrieval import beam_search
-        from mambagir.runtime import parameter_counts
+        from mambagir.runtime import load_config, parameter_counts
         from mambagir.vision import VisualEncoder
 
         torch.manual_seed(3407)
         encoder = VisualEncoder(os.environ.get('MAMBAGIR_ENCODER_VARIANT', 'B'))
         encoder.load_pretrained(os.environ['MAMBAGIR_ENCODER_CHECKPOINT'])
         decoder = MambaDecoder(os.environ['MAMBAGIR_DECODER_PATH'])
-        codebooks = torch.randn(4, 256, encoder.feature_dim)
-        model = MambaGIR(encoder, decoder, codebooks, num_classes=200).cuda().train()
+        rvq_dim = load_config()['tokenizer']['rvq_dim']
+        codebooks = torch.randn(4, 256, rvq_dim)
+        model = MambaGIR(encoder, decoder, codebooks, num_classes=200,
+                         independent_tokenizer=(rvq_dim != encoder.feature_dim)).cuda().train()
+        self.assertEqual(model.memory_projection.in_features, 768)
+        self.assertEqual(model.cavp.visual_projection.in_features, encoder.feature_dim)
         images = torch.randn(1, 3, 224, 224, device='cuda')
         targets = torch.tensor([[0, 1, 2, 3]], device='cuda')
         with torch.cuda.amp.autocast():

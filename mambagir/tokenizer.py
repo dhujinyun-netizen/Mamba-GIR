@@ -15,23 +15,31 @@ class SemanticTokenizer(nn.Module):
     """
 
     def __init__(self, encoder: nn.Module, num_classes: int, depth: int = 12,
-                 hidden_dim: int | None = None):
+                 hidden_dim: int | None = None, *, rvq_dim: int | None = None):
         super().__init__()
         if depth < 1 or num_classes < 1:
             raise ValueError('depth and num_classes must be positive')
         self.encoder = encoder
-        width = hidden_dim or encoder.feature_dim
+        dim = encoder.feature_dim if rvq_dim is None else rvq_dim
+        if type(dim) is not int or dim < 1:
+            raise ValueError('rvq_dim must be a positive integer')
+        self.rvq_projection = (nn.Identity() if dim == encoder.feature_dim else
+                               nn.Linear(encoder.feature_dim, dim, bias=False))
+        width = hidden_dim or dim
         layers = []
-        dim = encoder.feature_dim
         for _ in range(depth - 1):
             layers.extend((nn.Linear(dim, width), nn.GELU()))
             dim = width
         layers.append(nn.Linear(dim, num_classes))
         self.head = nn.Sequential(*layers)
 
+    def forward_global(self, images: Tensor) -> Tensor:
+        """Use the same feature space for codebook fitting and supervision."""
+        return self.rvq_projection(self.encoder.forward_global(images))
+
     def forward(self, images: Tensor, labels: Tensor, partial_reconstructions: Tensor,
                 rq_weight: float = 1e-7) -> dict[str, Tensor]:
-        features = self.encoder.forward_global(images)
+        features = self.forward_global(images)
         if (partial_reconstructions.ndim != 3 or
                 partial_reconstructions.shape[0] != features.shape[0] or
                 partial_reconstructions.shape[-1] != features.shape[-1]):

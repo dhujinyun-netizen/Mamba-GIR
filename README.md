@@ -44,7 +44,11 @@ Use the original dataset images and official metadata. The processed training, g
 | Cars196 | 8,144 train | 8,144 train | 8,041 test |
 | FGVC-Aircraft | 6,667 train + validation | 6,667 train + validation | 3,333 test |
 
-The In-Shop gallery labels are used for tokenizer supervision, same-identity pairing and the auxiliary class loss. The held-out query split is used during evaluation. `configs/paper.json` specifies the 200-epoch tokenizer, 400-epoch generator, four RVQ stages, 256 codewords per stage and the default conditioning and decoding settings. Supply the official MambaVision-B-21K `mambavision_base_21k.pth.tar` and the local pretrained Mamba directory.
+The In-Shop gallery labels are used for tokenizer supervision, same-identity pairing and the auxiliary class loss. The held-out query split is used during evaluation.
+
+The default [configuration](configs/paper.json) trains the tokenizer for 200 epochs and the generator for 400 epochs. The tokenizer learns a linear projection from pooled MambaVision-B features to **768 dimensions** (`tokenizer.rvq_dim`). The four RVQ stages each use 256 codewords, giving a codebook tensor of shape `[4, 256, 768]`. The query encoder retains its 1,024-dimensional patch features. For inference with the released weights, use the identifiers bundled with each checkpoint.
+
+Supply the official MambaVision-B-21K `mambavision_base_21k.pth.tar` and the local pretrained Mamba directory.
 
 ```bash
 export CUB_ROOT=/datasets/CUB_200_2011 CARS_ROOT=/datasets/cars196

@@ -54,6 +54,7 @@ class ReproductionTests(unittest.TestCase):
             'parameter_counts': {'total': 6, 'trainable': 6},
         }
         self.artifact['config']['rvq'].update(levels=2, codebook_size=2)
+        self.artifact['config']['tokenizer']['rvq_dim'] = 3
         self.tokenizer_path = self.root / 'tokenizer.pt'
         torch.save(self.artifact, self.tokenizer_path)
         self.bundle = self.root / 'bundle'
@@ -112,6 +113,12 @@ class ReproductionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, field):
                     self.export()
                 self.assertFalse(self.bundle.exists())
+
+    def test_export_rejects_wrong_codebook_width(self):
+        self.artifact['config']['tokenizer']['rvq_dim'] = 4
+        torch.save(self.artifact, self.tokenizer_path)
+        with self.assertRaisesRegex(ValueError, 'codebooks shape'):
+            self.export()
 
     def test_export_rejects_codes_without_a_valid_codebook_row(self):
         for codes in (torch.zeros(4, 2, dtype=torch.long),
