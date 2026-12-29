@@ -6,12 +6,7 @@ Mamba-GIR uses residual vector quantization (RVQ) to assign fixed-gallery identi
 
 Table II reports image R@1 (%) on four fixed galleries.
 The scale refers to the pretrained Mamba decoder.
-The 130M configuration reports one run per dataset.
-The other rows show the means and sample standard deviations reported in the manuscript.
-
-For each run, Average gives equal weight to each of the four datasets.
-The summary computes the mean and sample standard deviation across those run averages
-before rounding.
+The table reproduces the values printed in the manuscript.
 
 | Decoder | In-Shop | CUB | Cars | Aircraft | Average |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -31,6 +26,14 @@ Install PyTorch and torchvision for your CUDA environment, then run `python -m p
 Download the [790M inference package](https://github.com/dhujinyun-netizen/Mamba-GIR/releases/tag/weights-790m-v1) for your dataset and unzip it. Each package includes `USAGE.txt`, a dataset manifest and matching identifiers. Use `python -m mambagir.infer --help` for the command options. The `recall` field in `metrics.json` gives image recall at ranks 1, 4 and 8 as fractions. Multiply by 100 for percentages. The separate `raw_key_hit` field measures hits before filtering and expanding identifiers.
 
 ## Train and evaluate
+
+The default reproduction protocol uses five independent runs per dataset
+for the 790M, 1.4B and 2.8B configurations. The 130M configuration uses one
+run per dataset.
+
+For each run, Average is the equally weighted mean of R@1 across the four
+datasets. The script then computes the mean and sample standard deviation
+across the five run averages. All values are rounded after aggregation.
 
 Use the original dataset images and official metadata. The processed training, gallery and query splits are in [manifests/](manifests/README.md). The ordered gallery mappings used for the manuscript’s bucket analysis are in `mappings/`. Training exports its new identifiers and their ordered gallery members alongside each run.
 
@@ -54,7 +57,7 @@ bash scripts/reproduce.sh plan
 bash scripts/reproduce.sh run
 ```
 
-The first command prints the plan. The second prepares the four splits, trains each tokenizer and generator, and evaluates the final configured epoch. The default plan for 790M, 1.4B and 2.8B uses five seeds (3407 through 3411). Set `DECODER_SCALE=130M` for one run per dataset. Set `MAMBA_MODEL` to the matching pretrained decoder and choose a separate `RUN_ROOT` for each scale. To select other seeds, set `SEEDS` to a space-separated list of distinct integers.
+The first command prints the plan. The second prepares the four splits, trains each tokenizer and generator, and evaluates the final configured epoch. The default seeds are 3407 through 3411. Set `DECODER_SCALE=130M` to use only 3407. Set `MAMBA_MODEL` to the matching pretrained decoder and choose a separate `RUN_ROOT` for each scale. To select other seeds, set `SEEDS` to a space-separated list of distinct integers.
 
 Each run saves its configuration, parameter counts, retrieval metrics and raw beam outputs locally. The script writes `average_seed<seed>.json` for each matched set of four datasets. With two or more seeds it also writes each dataset's `summary.json` and the overall `average_summary.json`. Use `python -m mambagir --help` for individual stages.
 
