@@ -23,7 +23,7 @@ Install PyTorch and torchvision for your CUDA environment, then run `python -m p
 
 ### Inference with 790M weights
 
-Download the [790M inference package](https://github.com/dhujinyun-netizen/Mamba-GIR/releases/tag/weights-790m-v1) for your dataset and unzip it. Each package includes `USAGE.txt`, a dataset manifest and matching identifiers. Use `python -m mambagir.infer --help` for the command options. The `recall` field in `metrics.json` gives image recall at ranks 1, 4 and 8 as fractions. Multiply by 100 for percentages. The separate `raw_key_hit` field measures hits before filtering and expanding identifiers.
+Download the [790M inference package](https://github.com/dhujinyun-netizen/Mamba-GIR/releases/tag/repro-v3) for your dataset and unzip it. Each package includes `USAGE.txt`, a dataset manifest and matching identifiers. Use `python -m mambagir.infer --help` for the command options. The `recall` field in `metrics.json` gives image recall at ranks 1, 4 and 8 as fractions. Multiply by 100 for percentages. The separate `raw_key_hit` field measures hits before filtering and expanding identifiers.
 
 ## Train and evaluate
 
