@@ -11,9 +11,9 @@ The table reproduces the values printed in the manuscript.
 | Decoder | In-Shop | CUB | Cars | Aircraft | Average |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 130M | 83.9 | 87.2 | 89.1 | 83.8 | 86.0 |
-| 790M | 85.6 ± 0.46 | 89.6 ± 0.53 | 92.0 ± 0.41 | 88.1 ± 0.66 | 88.8 ± 0.52 |
-| 1.4B | 86.8 ± 0.51 | 90.1 ± 0.52 | 92.4 ± 0.57 | 88.4 ± 0.78 | 89.4 ± 0.60 |
-| 2.8B | 87.4 ± 0.58 | 90.7 ± 0.63 | 92.7 ± 0.47 | 88.8 ± 0.74 | 89.9 ± 0.52 |
+| 790M | 85.7 ± 0.24 | 89.6 ± 0.59 | 92.0 ± 0.48 | 88.2 ± 0.75 | 88.9 ± 0.43 |
+| 1.4B | 86.9 ± 0.53 | 90.1 ± 0.56 | 92.3 ± 0.23 | 88.4 ± 0.46 | 89.4 ± 0.24 |
+| 2.8B | 87.5 ± 0.45 | 90.6 ± 1.15 | 92.7 ± 0.49 | 88.9 ± 1.23 | 89.9 ± 0.63 |
 
 The manuscript reports the CUB query latency and peak memory comparison between IRGen and Mamba-GIR-790M on an NVIDIA RTX A6000 (FP32, batch size 1, beam width 8).
 
