@@ -98,15 +98,20 @@ def export_diagnostics(predictions_path, tokenizer_path, manifest_path, output_d
     keys = predictions['raw_keys']
     if ks is None:
         saved_metrics = predictions.get('metrics', {})
-        saved_cutoffs = saved_metrics.get('raw_key_hit') or saved_metrics.get('recall')
-        ks = [int(k) for k in saved_cutoffs] if saved_cutoffs else [1, predictions['ranks'].shape[1]]
+        saved_cutoffs = set(saved_metrics.get('raw_key_hit', {})) | set(saved_metrics.get('recall', {}))
+        depth = predictions['ranks'].shape[1]
+        ks = [int(k) for k in saved_cutoffs] if saved_cutoffs else [depth]
+        ks.extend(k for k in (1, 4, 8) if k <= depth)
     ks = sorted(set(ks))
     if not ks or any(not isinstance(k, int) or k < 1 for k in ks):
         raise ValueError('raw-key cutoffs must be positive integers')
     query_labels = predictions['query_labels']
     gallery_labels = predictions['gallery_labels']
-    report = retrieval_report(keys, predictions['ranks'], gallery,
-                              query_labels, gallery_labels, ks=(1,), raw_ks=ks)
+    ranks = predictions['ranks']
+    if max(ks) > ranks.shape[1]:
+        ranks = gallery.resolve(keys, max(ks))
+    report = retrieval_report(keys, ranks, gallery, query_labels, gallery_labels,
+                              ks=sorted({1, *ks}), raw_ks=ks)
     per_query = query_diagnostics(keys, gallery, query_labels, gallery_labels)
     report.update({
         'tokenizer_id': predictions['tokenizer_id'],
@@ -204,7 +209,7 @@ def main(argv=None):
     parser.add_argument('--manifest', required=True, help='Matching target/query/gallery manifest JSON')
     parser.add_argument('--output-dir', required=True, help='Destination for JSON and CSV diagnostics')
     parser.add_argument('--raw-key-cutoffs', '--ks', type=int, nargs='+',
-                        help='Raw-key Hit@K cutoffs (default: saved report cutoffs)')
+                        help='Image Recall@K and raw-key Hit@K cutoffs')
     args = parser.parse_args(argv)
     try:
         report = export_diagnostics(args.predictions, args.tokenizer, args.manifest,

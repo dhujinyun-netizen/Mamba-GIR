@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 data/
 runs/
+results/
 *.pt
 *.pth
 *.safetensors

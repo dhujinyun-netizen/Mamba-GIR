@@ -29,7 +29,7 @@ def main(argv=None):
             command.add_argument('--tokenizer', required=True, help='tokenizer.pt from the first stage')
             command.add_argument('--mamba-model', help='local Hugging Face Mamba model directory')
 
-    test = commands.add_parser('evaluate', help='evaluate image R@1 and raw-key diagnostics')
+    test = commands.add_parser('evaluate', help='evaluate image R@1, R@4, R@8 and raw-key diagnostics')
     test.add_argument('--checkpoint', required=True)
     test.add_argument('--manifest', required=True)
     test.add_argument('--output', required=True)
@@ -37,7 +37,7 @@ def main(argv=None):
     test.add_argument('--beam-size', type=int)
     test.add_argument('--cuda-graph', action='store_true', help='replay fixed-shape Mamba inference on CUDA')
     test.add_argument('--raw-key-cutoffs', '--ks', nargs='+', type=int,
-                      help='raw-key Hit@K cutoffs and saved image ranking depth')
+                      help='image Recall@K and raw-key Hit@K cutoffs (default from config)')
     test.add_argument('--tokenizer', help='override tokenizer artifact path if moved')
     test.add_argument('--mamba-model', help='override pretrained decoder path if moved')
 

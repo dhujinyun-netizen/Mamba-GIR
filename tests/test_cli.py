@@ -32,6 +32,28 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 0)
         self.assertIn('train-tokenizer', stream.getvalue())
 
+    def test_aggregate_each_image_cutoff_across_datasets_then_seeds(self):
+        from mambagir.runtime import average_datasets
+        with tempfile.TemporaryDirectory() as directory:
+            paths = []
+            for seed in (1, 2):
+                reports = {
+                    name: {'seed': seed, 'num_queries': 10 ** i, 'num_gallery': 100,
+                           'beam_size': 8, 'identifier_length': 4,
+                           'recall': {'1': 0., '4': .1 * (i + seed), '8': .8 + .1 * seed}}
+                    for i, name in enumerate(('cub', 'cars', 'aircraft', 'inshop'))
+                }
+                mean = average_datasets(reports)
+                self.assertAlmostEqual(mean['recall']['4'], .1 * (1.5 + seed))
+                self.assertAlmostEqual(mean['datasets']['cub']['8'], .8 + .1 * seed)
+                path = Path(directory) / f'{seed}.json'
+                path.write_text(json.dumps(mean))
+                paths.append(path)
+            scores = summarize_reports(paths)['recall']
+            self.assertAlmostEqual(scores['4']['mean'], .30)
+            self.assertAlmostEqual(scores['8']['mean'], .95)
+            self.assertAlmostEqual(scores['8']['std'], .1 / 2 ** .5)
+
     def test_independent_run_mean_and_sample_deviation(self):
         with tempfile.TemporaryDirectory() as directory:
             paths = []

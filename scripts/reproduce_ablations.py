@@ -18,10 +18,17 @@ VARIANTS = {
     'patch_attention': {'conditioning': 'patch_attention', 'head_prompt_mode': 'shared'},
     'levelwise': {'conditioning': 'levelwise'},
     'no_code_memory': {'conditioning': 'no_code_memory'},
+    'embedding_only_head': {'memory_control': 'embedding_only_head'},
+    'learnable_prompt_memory': {'memory_control': 'learnable_prompt_memory'},
     'no_alignment': {'lambda_align': 0},
     'no_classification': {'lambda_cls': 0},
     'full_cavp': {},
 }
+
+
+DEFAULT_VARIANTS = tuple(VARIANTS)
+SINGLE_RUN = {'embedding_only_head', 'learnable_prompt_memory'}
+VARIANTS['fixed_gaussian_prompt'] = {'memory_control': 'fixed_gaussian_prompt'}
 
 
 def main():
@@ -31,17 +38,29 @@ def main():
     parser.add_argument('--mamba-model', type=Path, required=True)
     parser.add_argument('--config', type=Path, default=REPO_ROOT / 'configs/paper.json')
     parser.add_argument('--device', default='cuda:0')
-    parser.add_argument('--seeds', type=int, nargs='+', default=[3407, 3408, 3409])
-    parser.add_argument('--variants', choices=VARIANTS, nargs='+', default=list(VARIANTS))
+    parser.add_argument('--seeds', type=int, nargs='+', default=[3407, 3408, 3409, 3410, 3411],
+                        help='matched main-run seeds. The two single-run controls use only the first.')
+    parser.add_argument('--variants', choices=VARIANTS, nargs='+', default=DEFAULT_VARIANTS)
     parser.add_argument('--execute', action='store_true', help='start training and evaluation')
     args = parser.parse_args()
+    if len(set(args.seeds)) != len(args.seeds):
+        parser.error("each seed must be distinct")
+    if any(seed < 0 or seed >= 2 ** 32 for seed in args.seeds):
+        parser.error("seeds must be unsigned 32-bit integers")
+    if len(set(args.variants)) != len(args.variants):
+        parser.error("each variant must be distinct")
     run_root, out = args.run_root.resolve(), args.output.resolve()
     decoder = args.mamba_model.resolve()
     base = json.loads(args.config.read_text())
+    if base["model"].get("memory_control", "standard") != "standard":
+        parser.error("start from the baseline config and select controls via --variants")
+    schedule = {name: args.seeds[:1] if name in SINGLE_RUN else args.seeds
+                for name in args.variants}
     if args.execute:
+        required_seeds = sorted({seed for seeds in schedule.values() for seed in seeds})
         required = [run_root / 'manifests' / f'{dataset}.json' for dataset in DATASETS]
         required.extend(run_root / dataset / f'seed{seed}' / 'tokenizer/tokenizer.pt'
-                        for dataset in DATASETS for seed in args.seeds)
+                        for dataset in DATASETS for seed in required_seeds)
         for path in required:
             if not path.is_file():
                 parser.error(f'missing main-run input: {path}')
@@ -53,7 +72,7 @@ def main():
         if args.execute:
             subprocess.run(command, cwd=REPO_ROOT, check=True)
 
-    for variant in args.variants:
+    for variant, seeds in schedule.items():
         variant_root = out / variant
         config = {**base, 'model': {**base['model'], 'conditioning': 'cavp',
                                    'head_prompt_mode': 'stage', **VARIANTS[variant]}}
@@ -63,7 +82,7 @@ def main():
             config_file.write_text(json.dumps(config, indent=2) + '\n')
         print(f'{variant}: {json.dumps(config["model"])}', flush=True)
         macro_reports = []
-        for seed in args.seeds:
+        for seed in seeds:
             reports = []
             for dataset in DATASETS:
                 manifest = run_root / 'manifests' / f'{dataset}.json'
@@ -74,13 +93,17 @@ def main():
                     '--device', args.device)
                 run('evaluate', '--checkpoint', work / 'generator/last.pt', '--manifest', manifest,
                     '--output', work / 'evaluation', '--beam-size', 8,
-                    '--raw-key-cutoffs', 1, 4, 8, '--device', args.device)
+                    '--ks', 1, 4, 8, '--device', args.device)
                 reports.extend((f'--{dataset}', work / 'evaluation/metrics.json'))
             report = variant_root / f'average_seed{seed}.json'
             run('average', *reports, '--output', report)
             macro_reports.append(report)
+        # average_seed*.json already holds the four-dataset mean.
+        # A single run has no sample standard deviation.
+        if len(seeds) == 1:
+            continue
         for dataset in DATASETS:
-            metrics = [variant_root / dataset / f'seed{seed}' / 'evaluation/metrics.json' for seed in args.seeds]
+            metrics = [variant_root / dataset / f'seed{seed}' / 'evaluation/metrics.json' for seed in seeds]
             run('summarize', *metrics, '--output', variant_root / dataset / 'summary.json')
         run('summarize', *macro_reports, '--output', variant_root / 'average_summary.json')
 

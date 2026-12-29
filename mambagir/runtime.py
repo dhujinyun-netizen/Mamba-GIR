@@ -239,7 +239,9 @@ def _generator_checkpoint_config(checkpoint):
     return config
 
 
-def train_generator(config, manifest_path, tokenizer_path, output_dir, device='cuda'):
+def train_generator(config, manifest_path, tokenizer_path, output_dir, device='cuda', *,
+                    paired_initial_state=None):
+    """Optional CUB controls reuse common layers and shuffle fixed center crops."""
     config = copy.deepcopy(config)
     if config['decoder']['model_path']:
         config['decoder']['model_path'] = str(Path(config['decoder']['model_path']).expanduser().resolve())
@@ -254,7 +256,18 @@ def train_generator(config, manifest_path, tokenizer_path, output_dir, device='c
     settings = config['generator']
     if settings['epochs'] < 1:
         raise ValueError('generator epochs must be positive')
-    loader = _loader(manifest.targets, config, settings['batch_size'], True, device)
+    if paired_initial_state is None:
+        loader = _loader(manifest.targets, config, settings['batch_size'], True, device)
+    else:
+        names = {name for name, param in model.named_parameters() if param.requires_grad}
+        _restore_trainable(model, {name: paired_initial_state[name] for name in names})
+        config['generator']['paired_center_crops'] = True
+        # Architecture-specific initialization or dropout must not change sample order.
+        seed_everything(config['seed'])
+        dataset = ImageDataset(manifest.targets, train=False, **config['image'])
+        loader = DataLoader(dataset, batch_size=settings['batch_size'], shuffle=True,
+                            generator=torch.Generator().manual_seed(config['seed']),
+                            num_workers=config['workers'], pin_memory=device.type == 'cuda')
     parameters = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(parameters, lr=settings['lr'], betas=tuple(settings['betas']),
                                   weight_decay=settings['weight_decay'])
@@ -359,7 +372,7 @@ def evaluate(checkpoint_path, manifest_path, output_dir, device='cuda', *,
     ranks = gallery.resolve(keys, max(ks))
     report = retrieval_report(keys, ranks, gallery, [r.label for r in manifest.queries],
                               [manifest.targets[i].label for i in manifest.gallery_indices],
-                              ks=(1,), raw_ks=ks)
+                              ks=sorted({1, *ks}), raw_ks=ks)
     report.update(seed=config['seed'], checkpoint=str(Path(checkpoint_path).resolve()),
                   checkpoint_epoch=checkpoint['epoch'], parameter_counts=restored_parameter_counts,
                   inference_parameter_counts=parameter_counts(model),
@@ -383,8 +396,16 @@ def evaluate(checkpoint_path, manifest_path, output_dir, device='cuda', *,
     return report
 
 
+def _common_cutoffs(reports):
+    """Keep only cutoffs measured in every input, including legacy R@1 reports."""
+    common = set.intersection(*(set(report['recall']) for report in reports))
+    if '1' not in common:
+        raise ValueError('each report must include image Recall@1')
+    return sorted(common, key=int)
+
+
 def summarize_reports(paths):
-    """Image R@1 mean and sample standard deviation across independent runs."""
+    """Image recall mean and sample standard deviation across independent runs."""
     reports = [json.loads(Path(path).read_text()) for path in paths]
     if len(reports) < 2:
         raise ValueError('at least two independent runs are needed for standard deviation')
@@ -394,17 +415,18 @@ def summarize_reports(paths):
         for key in ('num_queries', 'num_gallery', 'beam_size', 'identifier_length'):
             if report[key] != reports[0][key]:
                 raise ValueError(f'cannot aggregate runs with different {key}')
-    if any('1' not in report['recall'] for report in reports):
-        raise ValueError('each report must include image Recall@1')
-    scores = [report['recall']['1'] for report in reports]
+    summary = {}
+    for k in _common_cutoffs(reports):
+        scores = [report['recall'][k] for report in reports]
+        summary[k] = {'mean': float(np.mean(scores)), 'std': float(np.std(scores, ddof=1))}
     return {
         'runs': len(reports), 'seeds': [r['seed'] for r in reports],
-        'recall': {'1': {'mean': float(np.mean(scores)), 'std': float(np.std(scores, ddof=1))}},
+        'recall': summary,
     }
 
 
 def average_datasets(reports):
-    """Image R@1 averaged with equal weight across the four benchmarks.
+    """Image recall averaged with equal weight across the four benchmarks.
 
     Average one matched seed first, then summarize these averages across seeds.
     This defines uncertainty without averaging dataset standard deviations.
@@ -416,14 +438,15 @@ def average_datasets(reports):
         for key in ('seed', 'beam_size', 'identifier_length'):
             if report[key] != first[key]:
                 raise ValueError(f'dataset reports must use the same {key}')
-        if '1' not in report['recall']:
-            raise ValueError('each report must include image Recall@1')
-    dataset_recalls = {name: {'1': report['recall']['1']} for name, report in reports.items()}
+    cutoffs = _common_cutoffs(reports.values())
+    dataset_recalls = {name: {k: report['recall'][k] for k in cutoffs}
+                       for name, report in reports.items()}
     return {
         'aggregation': 'unweighted_four_datasets',
         'seed': first['seed'], 'beam_size': first['beam_size'], 'identifier_length': first['identifier_length'],
         'num_queries': sum(r['num_queries'] for r in reports.values()),
         'num_gallery': sum(r['num_gallery'] for r in reports.values()),
-        'recall': {'1': sum(recall['1'] for recall in dataset_recalls.values()) / 4},
+        'recall': {k: sum(recall[k] for recall in dataset_recalls.values()) / len(reports)
+                   for k in cutoffs},
         'datasets': dataset_recalls,
     }

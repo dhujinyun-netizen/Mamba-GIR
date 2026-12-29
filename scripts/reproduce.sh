@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Four datasets, three independent seeds; plan is the default and performs no work.
+# Plan four datasets with matched seeds. Training starts only in run mode.
 set -euo pipefail
 
 mode="${1:-plan}"
@@ -22,7 +22,28 @@ output_runs="${RUN_ROOT:-runs/reproduction-main}"
 device="${DEVICE:-cuda:0}"
 datasets=(cub cars aircraft inshop)
 roots=("$CUB_ROOT" "$CARS_ROOT" "$AIRCRAFT_ROOT" "$INSHOP_ROOT")
-seeds=(3407 3408 3409)
+case "${DECODER_SCALE:-790M}" in
+  130M) default_seeds="3407" ;;
+  790M|1.4B|2.8B) default_seeds="3407 3408 3409 3410 3411" ;;
+  *) echo 'DECODER_SCALE must be 130M, 790M, 1.4B or 2.8B' >&2; exit 2 ;;
+esac
+read -r -a seeds <<< "${SEEDS:-$default_seeds}"
+if (( ${#seeds[@]} == 0 )); then
+  echo 'Provide at least one seed' >&2
+  exit 2
+fi
+declare -A seen=()
+for seed in "${seeds[@]}"; do
+  if [[ ! "$seed" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( seed > 4294967295 )); then
+    echo "Invalid seed $seed" >&2
+    exit 2
+  fi
+  if [[ -n "${seen[$seed]+x}" ]]; then
+    echo "Duplicate seed $seed" >&2
+    exit 2
+  fi
+  seen[$seed]=1
+done
 
 command_or_plan() {
   if [[ "$mode" == plan ]]; then
@@ -44,6 +65,7 @@ for index in "${!datasets[@]}"; do
   manifest="$output_runs/manifests/$dataset.json"
   command_or_plan "$python" -m mambagir prepare-data --dataset "$dataset" \
     --root "${roots[$index]}" --output "$manifest"
+  metrics=()
   for seed in "${seeds[@]}"; do
     run_dir="$output_runs/$dataset/seed$seed"
     command_or_plan "$python" -m mambagir train-tokenizer --config "$config" \
@@ -57,15 +79,16 @@ for index in "${!datasets[@]}"; do
       --output "$run_dir/generator" --seed "$seed" --device "$device"
     command_or_plan "$python" -m mambagir evaluate --checkpoint "$run_dir/generator/last.pt" \
       --manifest "$manifest" --output "$run_dir/evaluation" \
-      --beam-size 8 --raw-key-cutoffs 1 4 8 --device "$device"
+      --beam-size 8 --ks 1 4 8 --device "$device"
+    metrics+=("$run_dir/evaluation/metrics.json")
   done
-  command_or_plan "$python" -m mambagir summarize \
-    "$output_runs/$dataset/seed3407/evaluation/metrics.json" \
-    "$output_runs/$dataset/seed3408/evaluation/metrics.json" \
-    "$output_runs/$dataset/seed3409/evaluation/metrics.json" \
-    --output "$output_runs/$dataset/summary.json"
+  if (( ${#metrics[@]} > 1 )); then
+    command_or_plan "$python" -m mambagir summarize "${metrics[@]}" \
+      --output "$output_runs/$dataset/summary.json"
+  fi
 done
 
+averages=()
 for seed in "${seeds[@]}"; do
   command_or_plan "$python" -m mambagir average \
     --cub "$output_runs/cub/seed$seed/evaluation/metrics.json" \
@@ -73,7 +96,9 @@ for seed in "${seeds[@]}"; do
     --aircraft "$output_runs/aircraft/seed$seed/evaluation/metrics.json" \
     --inshop "$output_runs/inshop/seed$seed/evaluation/metrics.json" \
     --output "$output_runs/average_seed$seed.json"
+  averages+=("$output_runs/average_seed$seed.json")
 done
-command_or_plan "$python" -m mambagir summarize \
-  "$output_runs/average_seed3407.json" "$output_runs/average_seed3408.json" \
-  "$output_runs/average_seed3409.json" --output "$output_runs/average_summary.json"
+if (( ${#averages[@]} > 1 )); then
+  command_or_plan "$python" -m mambagir summarize "${averages[@]}" \
+    --output "$output_runs/average_summary.json"
+fi

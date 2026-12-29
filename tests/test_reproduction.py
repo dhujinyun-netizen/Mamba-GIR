@@ -196,10 +196,11 @@ class ReproductionTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(json.loads(completed.stdout)['manifest'], str(self.bundle / 'manifest.json'))
 
-    def test_main_run_plan_covers_four_datasets_three_seeds_without_running(self):
+    def test_main_run_plan_covers_four_datasets_five_seeds_without_running(self):
         project = Path(__file__).resolve().parents[1]
         output = self.root / 'planned runs'
         environment = dict(os.environ, PYTHON=sys.executable, RUN_ROOT=str(output),
+                           SEEDS='', DECODER_SCALE='790M',
                            CUB_ROOT='/unavailable data/cub', CARS_ROOT='/unavailable data/cars',
                            AIRCRAFT_ROOT='/unavailable data/aircraft', INSHOP_ROOT='/unavailable data/inshop',
                            VISION_CHECKPOINT='/unavailable weights/vision.pt',
@@ -211,15 +212,34 @@ class ReproductionTests(unittest.TestCase):
         python_commands = [line for line in commands if line[0] == sys.executable]
         for command in ('train-tokenizer', 'train', 'evaluate', 'export'):
             selected = [line for line in python_commands if line[3] == command]
-            self.assertEqual(len(selected), 12, command)
-            self.assertEqual(len({line[line.index('--output') + 1] for line in selected}), 12)
+            self.assertEqual(len(selected), 20, command)
+            self.assertEqual(len({line[line.index('--output') + 1] for line in selected}), 20)
         training = [line for line in python_commands if line[3] == 'train']
         self.assertEqual(sorted(line[line.index('--seed') + 1] for line in training),
-                         ['3407'] * 4 + ['3408'] * 4 + ['3409'] * 4)
+                         [str(seed) for seed in range(3407, 3412) for _ in range(4)])
+        self.assertEqual(len([cmd for cmd in python_commands if cmd[3] == 'average']), 5)
+        summaries = [cmd[4:cmd.index('--output')] for cmd in python_commands if cmd[3] == 'summarize']
+        self.assertEqual(len(summaries), 5)
+        self.assertTrue(all(len(set(paths)) == 5 for paths in summaries))
+        self.assertEqual(summaries[-1], [str(output / f'average_seed{seed}.json')
+                                         for seed in range(3407, 3412)])
         prepared = [line for line in python_commands if line[3] == 'prepare-data']
         self.assertEqual({line[line.index('--dataset') + 1] for line in prepared},
                          {'cub', 'cars', 'aircraft', 'inshop'})
         self.assertIn('/unavailable data/cub', prepared[0])
+        plan = ['bash', str(project / 'scripts/reproduce.sh'), 'plan']
+        single = subprocess.check_output(plan, text=True, env=dict(environment, DECODER_SCALE='130M'))
+        self.assertEqual(single.count('mambagir train '), 4)
+        self.assertEqual(single.count('mambagir average '), 1)
+        self.assertNotIn('mambagir summarize ', single)
+        custom = subprocess.check_output(plan, text=True, env=dict(environment, SEEDS='0 17'))
+        self.assertEqual(custom.count('mambagir train '), 8)
+        self.assertEqual(custom.count('mambagir average '), 2)
+        self.assertNotIn('seed3407', custom)
+        self.assertIn('average_seed17.json', custom)
+        duplicate = subprocess.run(plan, text=True, capture_output=True, env=dict(environment, SEEDS='7 7'))
+        self.assertNotEqual(duplicate.returncode, 0)
+        self.assertFalse(duplicate.stdout)
         self.assertFalse(output.exists())
 
 

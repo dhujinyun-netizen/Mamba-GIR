@@ -4,7 +4,14 @@ Mamba-GIR uses residual vector quantization (RVQ) to assign fixed-gallery identi
 
 ## Results in the manuscript
 
-Table II reports image R@1 (%) on four fixed galleries. The scale refers to the pretrained Mamba decoder. The values below are transcribed from the manuscript. Training with the scripts below produces a new run.
+Table II reports image R@1 (%) on four fixed galleries.
+The scale refers to the pretrained Mamba decoder.
+The 130M configuration reports one run per dataset.
+The other rows show the means and sample standard deviations reported in the manuscript.
+
+For each run, Average gives equal weight to each of the four datasets.
+The summary computes the mean and sample standard deviation across those run averages
+before rounding.
 
 | Decoder | In-Shop | CUB | Cars | Aircraft | Average |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -18,6 +25,10 @@ The manuscript reports the CUB query latency and peak memory comparison between 
 ## Setup
 
 Install PyTorch and torchvision for your CUDA environment, then run `python -m pip install -r requirements.txt`. Provide the dataset images and pretrained backbones locally. The source tree contains no model weights.
+
+### Inference with 790M weights
+
+Download the [790M inference package](https://github.com/dhujinyun-netizen/Mamba-GIR/releases/tag/weights-790m-v1) for your dataset and unzip it. Each package includes `USAGE.txt`, a dataset manifest and matching identifiers. Use `python -m mambagir.infer --help` for the command options. The `recall` field in `metrics.json` gives image recall at ranks 1, 4 and 8 as fractions. Multiply by 100 for percentages. The separate `raw_key_hit` field measures hits before filtering and expanding identifiers.
 
 ## Train and evaluate
 
@@ -37,23 +48,26 @@ export CUB_ROOT=/datasets/CUB_200_2011 CARS_ROOT=/datasets/cars196
 export AIRCRAFT_ROOT=/datasets/fgvc-aircraft-2013b INSHOP_ROOT=/datasets/InShop
 export VISION_CHECKPOINT=/weights/mambavision_base_21k.pth.tar
 export MAMBA_MODEL="$PWD/weights/mamba-790m"
+export DECODER_SCALE=790M
 export RUN_ROOT=runs/reproduction-main
 bash scripts/reproduce.sh plan
 bash scripts/reproduce.sh run
 ```
 
-The first command prints the plan. The second prepares all four splits, trains tokenizer and generator for seeds 3407, 3408 and 3409, evaluates the final configured epoch and aggregates means and sample standard deviations. For individual stages and overrides, use `python -m mambagir --help`. Runs record their configuration and parameter counts. Evaluation records image R@1, raw-key and collision statistics, and raw beam outputs for each run. To repeat a different decoder scale, use a matching pretrained model directory and a distinct `RUN_ROOT`.
+The first command prints the plan. The second prepares the four splits, trains each tokenizer and generator, and evaluates the final configured epoch. The default plan for 790M, 1.4B and 2.8B uses five seeds (3407 through 3411). Set `DECODER_SCALE=130M` for one run per dataset. Set `MAMBA_MODEL` to the matching pretrained decoder and choose a separate `RUN_ROOT` for each scale. To select other seeds, set `SEEDS` to a space-separated list of distinct integers.
+
+Each run saves its configuration, parameter counts, retrieval metrics and raw beam outputs locally. The script writes `average_seed<seed>.json` for each matched set of four datasets. With two or more seeds it also writes each dataset's `summary.json` and the overall `average_summary.json`. Use `python -m mambagir --help` for individual stages.
 
 ### CAVP ablations
 
-Use the same tokenizer and image roles per dataset and seed. The ablation script generates explicit configurations for the ten conditioning controls, trains each variant, evaluates the four datasets and summarizes per-dataset and equal-weight mean R@1.
+The 790M ablation script trains each of the twelve Table IV variants with the corresponding main-run tokenizer for each dataset and seed. Ten variants use all five seeds. The embedding-only head and learnable prompt memory each use the first seed once per dataset. Single-run outputs include the four-dataset average and omit the sample standard deviation.
 
 ```bash
 python scripts/reproduce_ablations.py --run-root "$RUN_ROOT" \
   --mamba-model "$MAMBA_MODEL" --output runs/ablation-790m
 ```
 
-Add `--execute` to run the plan. Use `--variants patch_attention levelwise full_cavp` to run the two core comparisons. Generic patch attention uses a common head and alignment summary. Level-wise prompting selects the matching stage summary while keeping the same prediction memory. Full CAVP adds prompt-to-codebook attention. The no-code-memory control removes that attention and uses decoder embeddings for prediction and alignment.
+Add `--execute` to run the plan. If you set `SEEDS` above, pass the same list with `--seeds`. To run just the two single-run controls, add `--variants embedding_only_head learnable_prompt_memory`. The embedding-only head retains codebook attention in the prompts and uses decoder embeddings for prediction and alignment. Learnable prompt memory replaces the prompt-side RVQ vectors with trainable slots while retaining RVQ vectors in the head.
 
 ### Additional evaluation commands
 

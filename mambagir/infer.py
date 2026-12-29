@@ -61,7 +61,9 @@ def main(argv=None):
     parser.add_argument('--output-dir', type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--image', nargs='+', type=Path, help='query images instead of the benchmark split')
-    mode.add_argument('--replay', action='store_true', help='recompute metrics from saved beams on CPU')
+    mode.add_argument('--replay', nargs='?', type=Path, const=True, metavar='PREDICTIONS',
+                      help='compute image R@1, R@4 and R@8 on CPU from predictions.pt '
+                           '(default under artifacts: predictions/<dataset>.pt)')
     args = parser.parse_args(argv)
     if not args.replay and (args.data_root is None or args.mamba_model is None):
         parser.error('inference requires --data-root and --mamba-model')
@@ -79,7 +81,11 @@ def main(argv=None):
     gallery = GalleryIndex(tokenizer['target_codes'][manifest.gallery_indices])
 
     if args.replay:
-        saved = torch.load(artifacts / 'predictions' / f'{args.dataset}.pt', map_location='cpu', weights_only=True)
+        path = (artifacts / 'predictions' / f'{args.dataset}.pt'
+                if args.replay is True else args.replay)
+        saved = torch.load(path, map_location='cpu', weights_only=True)
+        if 'tokenizer_id' in saved and saved['tokenizer_id'] != tokenizer['artifact_id']:
+            parser.error('prediction tokenizer does not match the identifier artifact')
         keys = saved['keys']
     else:
         device = torch.device(args.device)
@@ -97,7 +103,9 @@ def main(argv=None):
                                    args.mamba_model, device)
         keys, scores = predict(model, queries, config, settings, device)
 
-    ranks = gallery.resolve(keys, settings['beam_size'])
+    cutoffs = (1, 4, 8)
+    depth = settings['beam_size'] if args.image else max(settings['beam_size'], max(cutoffs))
+    ranks = gallery.resolve(keys, depth)
     if args.image:
         result = [
             {'image': query.path, 'raw_keys': raw_keys, 'log_scores': log_scores,
@@ -108,8 +116,10 @@ def main(argv=None):
         output_name = 'retrieval.json'
     else:
         result = retrieval_report(keys, ranks, gallery, [row.label for row in queries],
-                                  [row.label for row in gallery_rows], ks=(1,), raw_ks=(1, 4, 8))
+                                  [row.label for row in gallery_rows], ks=cutoffs)
         result.update(dataset=args.dataset, precision=settings.get('precision'))
+        if 'seed' in settings:
+            result['seed'] = settings['seed']
         output_name = 'metrics.json'
     encoded = json.dumps(result, indent=2, ensure_ascii=False)
     if args.output_dir:
@@ -117,7 +127,8 @@ def main(argv=None):
         (args.output_dir / output_name).write_text(encoded + '\n', encoding='utf-8')
         if not args.replay and not args.image:
             _save(args.output_dir / 'predictions.pt',
-                  {'keys': keys, 'log_scores': scores, 'image_indices': ranks})
+                  {'keys': keys, 'log_scores': scores, 'image_indices': ranks,
+                   'tokenizer_id': tokenizer['artifact_id']})
     print(encoded)
 
 

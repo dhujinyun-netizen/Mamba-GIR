@@ -148,6 +148,7 @@ class MambaGIR(nn.Module):
         dropout: float = .1, gamma_init: float = .1, alignment_temperature: float = .07,
         lambda_align: float = .05, lambda_cls: float = .1, conditioning: str = "cavp",
         head_prompt_mode: str | None = None, independent_tokenizer: bool = False,
+        memory_control: str = "standard", slot_seed: int = 3407,
     ):
         super().__init__()
         if codebooks.ndim != 3 or min(codebooks.shape) < 1 or not codebooks.is_floating_point():
@@ -166,6 +167,12 @@ class MambaGIR(nn.Module):
             "shared" if conditioning in {"patch_pool", "patch_attention"} else "stage")
         if self.head_prompt_mode not in {"shared", "stage"}:
             raise ValueError("head_prompt_mode must be 'shared' or 'stage'")
+        if memory_control not in {"standard", "embedding_only_head", "learnable_prompt_memory",
+                                  "fixed_gaussian_prompt"}:
+            raise ValueError(f"unknown memory control: {memory_control}")
+        if memory_control != "standard" and (conditioning != "cavp" or self.head_prompt_mode != "stage"):
+            raise ValueError("memory controls require full CAVP with stage-bound prompts")
+        self.memory_control = memory_control
         self.sos_id = self.levels * self.codebook_size
         if decoder.vocab_size <= self.sos_id:
             raise ValueError(f"decoder vocabulary needs at least {self.sos_id + 1} tokens for stage codes and SOS")
@@ -186,6 +193,16 @@ class MambaGIR(nn.Module):
         self.alignment_temperature = alignment_temperature
         self.lambda_align = lambda_align
         self.lambda_cls = lambda_cls
+        # Draw on the CPU with a private generator. The slot seed is part of
+        # the model config, so a trainable-only checkpoint restores fixed slots.
+        if memory_control in {"learnable_prompt_memory", "fixed_gaussian_prompt"}:
+            generator = torch.Generator(device="cpu").manual_seed(slot_seed)
+            slots = torch.randn(tuple(codebooks.shape), generator=generator, device="cpu",
+                                dtype=torch.float32).to(codebooks)
+            if memory_control == "learnable_prompt_memory":
+                self.prompt_slots = nn.Parameter(slots)
+            else:
+                self.register_buffer("prompt_slots", slots)
 
     def train(self, mode: bool = True) -> MambaGIR:
         super().train(mode)
@@ -205,12 +222,19 @@ class MambaGIR(nn.Module):
             merge()
         return self
 
-    def _code_memory(self) -> Tensor:
+    def _memories(self) -> tuple[Tensor, Tensor]:
+        """Return (prompt attention, prediction/alignment) memories."""
         stage_ids = torch.arange(self.sos_id, device=self.codebooks.device).reshape(self.levels, self.codebook_size)
-        memory = self.decoder.embed_tokens(stage_ids)
-        if self.conditioning != "no_code_memory":
-            memory = self.memory_projection(self.memory_norm(self.codebooks)) + memory
-        return memory
+        embeddings = self.decoder.embed_tokens(stage_ids)
+        if self.conditioning == "no_code_memory":
+            return embeddings, embeddings
+        rvq = self.memory_projection(self.memory_norm(self.codebooks)) + embeddings
+        if self.memory_control == "embedding_only_head":
+            return rvq, embeddings
+        if self.memory_control in {"learnable_prompt_memory", "fixed_gaussian_prompt"}:
+            prompt = self.memory_projection(self.memory_norm(self.prompt_slots)) + embeddings
+            return prompt, rvq
+        return rvq, rvq
 
     @torch.no_grad()
     def cache_conditioning(self):
@@ -221,8 +245,8 @@ class MambaGIR(nn.Module):
         """
         if self.training:
             raise ValueError('conditioning caches require eval mode')
-        memory = self._code_memory()
-        code_kv = self.cavp.project_code_memory(memory) if self.conditioning == 'cavp' else None
+        prompt, memory = self._memories()
+        code_kv = self.cavp.project_code_memory(prompt) if self.conditioning == 'cavp' else None
         return memory, code_kv
 
     def encode(self, images: Tensor, *, conditioning_cache=None) -> tuple[Tensor, Tensor]:
@@ -230,7 +254,13 @@ class MambaGIR(nn.Module):
             raise ValueError('conditioning caches are for inference in eval mode')
         with torch.no_grad():
             patches = self.encoder.forward_patches(images)
-        memory, code_kv = (self._code_memory(), None) if conditioning_cache is None else conditioning_cache
+        if conditioning_cache is None:
+            prompt, memory = self._memories()
+            return self.cavp(patches, prompt), memory
+        memory, code_kv = conditioning_cache
+        # In cached mode the prompt K/V already include the source selection.
+        if self.conditioning == "cavp" and code_kv is None:
+            raise ValueError("missing prompt keys and values in CAVP cache")
         return self.cavp(patches, memory, code_kv), memory
 
     def _validate_codes(self, codes: Tensor, batch: int, *, complete: bool) -> None:
@@ -312,8 +342,8 @@ class MambaGIR(nn.Module):
         if cached_patches:
             # Only the frozen visual encoder may be skipped during training.
             # Both CAVP attentions, code memory, Mamba and every loss stay live.
-            memory = self._code_memory()
-            prompts = self.cavp(images, memory)
+            prompt, memory = self._memories()
+            prompts = self.cavp(images, prompt)
         else:
             prompts, memory = self.encode(images)
         # SOS predicts c_0; each later state consumes only codes from earlier stages.
